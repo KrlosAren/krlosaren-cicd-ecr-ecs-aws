@@ -12,36 +12,47 @@ El pipeline construye la imagen Docker, la sube a Amazon ECR, registra una nueva
 │   ├── app.js
 │   └── package.json
 ├── Dockerfile                    # node:26-alpine, expone 3000
-├── task-definition.json          # TD inicial (placeholder; el workflow lo sobreescribe)
 └── .github/workflows/deploy.yml  # Pipeline CI/CD
 ```
+
+> El `task-definition.json` no vive en este repo. El workflow lo descarga desde AWS en cada corrida con `aws ecs describe-task-definition`. La revisión inicial la creas durante el bootstrap (sección "Bootstrap mínimo" del post).
 
 ## Cómo usarlo
 
 **1. Usa este repo como template.** Click en "Use this template" → "Create a new repository". Te crea una copia limpia en tu cuenta sin la historia del original.
 
-**2. Bootstrappea la infra AWS** siguiendo la sección "Bootstrap mínimo" del post: VPC default, security group con puertos 80 y 3000 abiertos, `ecsTaskExecutionRole`, cluster, service y un IAM User dedicado al pipeline.
+**2. Bootstrappea la infra AWS** siguiendo la sección "Bootstrap mínimo" del post: VPC default, security group con puertos 80 y 3000 abiertos, `ecsTaskExecutionRole`, registrar la primera revisión del task definition, cluster, service y un IAM User dedicado al pipeline.
 
-**3. Edita `task-definition.json`:** reemplaza `<ACCOUNT_ID>` por el ID de tu cuenta AWS. Commit y push.
+**3. Configura los 5 secrets** en `Settings → Secrets and variables → Actions` de tu fork:
 
-**4. Configura los 5 secrets** en `Settings → Secrets and variables → Actions` de tu fork:
+| Secret                  | Valor                                         |
+| ----------------------- | --------------------------------------------- |
+| `AWS_ACCESS_KEY_ID`     | Access key del IAM User del pipeline          |
+| `AWS_SECRET_ACCESS_KEY` | Su secret correspondiente                     |
+| `AWS_REGION`            | Región de ECR + ECS (ej. `us-east-1`)         |
+| `ECR_REGISTRY`          | `<ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com` |
+| `ECR_REPOSITORY`        | Nombre del repo ECR (ej. `mi-app`)            |
 
-| Secret | Valor |
-|---|---|
-| `AWS_ACCESS_KEY_ID` | Access key del IAM User del pipeline |
-| `AWS_SECRET_ACCESS_KEY` | Su secret correspondiente |
-| `AWS_REGION` | Región de ECR + ECS (ej. `us-east-1`) |
-| `ECR_REGISTRY` | `<ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com` |
-| `ECR_REPOSITORY` | Nombre del repo ECR (ej. `mi-app`) |
-
-**5. Abre un PR contra `main`** con cualquier cambio y mergéalo. El workflow se dispara, construye la imagen, la sube a ECR y deploya a ECS. Cuando termine, navega a `http://<IP-PUBLICA>:3000` y deberías ver `Hello Mi-APP V1`.
+**4. Abre un PR contra `main`** con cualquier cambio y mergéalo. El workflow se dispara, construye la imagen, la sube a ECR y deploya a ECS. Cuando termine, navega a `http://<IP-PUBLICA>:3000` y deberías ver `Hello Mi-APP V1`.
 
 Para obtener la IP pública del task corriendo:
 
 ```bash
-TASK_ARN=$(aws ecs list-tasks --cluster mi-cluster --service-name mi-app-service --query 'taskArns[0]' --output text)
-ENI_ID=$(aws ecs describe-tasks --cluster mi-cluster --tasks $TASK_ARN --query 'tasks[0].attachments[0].details[?name==`networkInterfaceId`].value' --output text)
-aws ec2 describe-network-interfaces --network-interface-ids $ENI_ID --query 'NetworkInterfaces[0].Association.PublicIp' --output text
+TASK_ARN=$(aws ecs list-tasks  \
+            --cluster mi-cluster \
+            --service-name mi-app-service \
+            --query 'taskArns[0]' \
+            --output text
+          )
+ENI_ID=$(aws ecs describe-tasks \
+        --cluster mi-cluster \
+        --tasks $TASK_ARN \
+        --query 'tasks[0].attachments[0].details[?name==`networkInterfaceId`].value' \
+        --output text)
+aws ec2 describe-network-interfaces \
+    --network-interface-ids $ENI_ID \
+    --query 'NetworkInterfaces[0].Association.PublicIp' \
+    --output text
 ```
 
 ## El demo V1 → V2
